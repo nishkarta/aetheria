@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="aetheria-zen-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FAF6EE" stop-opacity="0.18"/>
+      <stop offset="50%" stop-color="#E5D9C3" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#161816" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="aetheria-star-gradient" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#FAF6EE"/>
+      <stop offset="100%" stop-color="#EFE7D6"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Deep Obsidian Slate Background (rx=22%) -->
+  <rect width="512" height="512" rx="112" fill="#161816"/>
+
+  <!-- Concentric Zen Reflection Waves -->
+  <circle cx="256" cy="256" r="184" stroke="#FAF6EE" stroke-opacity="0.06" stroke-width="2.5" fill="none"/>
+  <circle cx="256" cy="256" r="132" stroke="#FAF6EE" stroke-opacity="0.12" stroke-width="2.5" fill="none"/>
+  <circle cx="256" cy="256" r="80" stroke="#FAF6EE" stroke-opacity="0.2" stroke-width="2" fill="none"/>
+
+  <!-- Subtle Radial Zen Glow -->
+  <circle cx="256" cy="256" r="160" fill="url(#aetheria-zen-glow)"/>
+
+  <!-- Secondary Diagonals (Mindful Echoes) -->
+  <circle cx="178" cy="178" r="4.5" fill="#FAF6EE" fill-opacity="0.45"/>
+  <circle cx="334" cy="178" r="4.5" fill="#FAF6EE" fill-opacity="0.45"/>
+  <circle cx="178" cy="334" r="4.5" fill="#FAF6EE" fill-opacity="0.45"/>
+  <circle cx="334" cy="334" r="4.5" fill="#FAF6EE" fill-opacity="0.45"/>
+
+  <!-- Crisp Celestial Sparkle Star Emblem -->
+  <path d="M 256 108 C 256 195 205 256 108 256 C 205 256 256 317 256 404 C 256 317 307 256 404 256 C 307 256 256 195 256 108 Z" fill="url(#aetheria-star-gradient)"/>
+
+  <!-- Golden-Ivory Core Center -->
+  <circle cx="256" cy="256" r="15" fill="#FFFFFF"/>
+  <circle cx="256" cy="256" r="7" fill="#FAF6EE"/>
+</svg>

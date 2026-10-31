@@ -1,0 +1,187 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 1. SAGE & MOSS (Natural, Grounding, Organic) - Default */
+:root,
+html[data-theme="sage"][data-mode="light"] {
+  --bg-base: #F8F9F6;
+  --bg-sidebar: #F1F3EE;
+  --bg-card: #FFFFFF;
+  --border-subtle: #E2E6DD;
+  --border-hover: #CBD2C4;
+  --text-main: #2A322B;
+  --text-muted: #6C776D;
+  --accent: #5E7A63;
+  --accent-soft: #E5ECE6;
+  --accent-hover: #4F6754;
+  --accent-contrast: #FFFFFF;
+  --tag-bg: #EEF3EE;
+  --tag-text: #455A49;
+}
+
+html[data-theme="sage"][data-mode="dark"],
+html.dark:not([data-theme]) {
+  --bg-base: #141815;
+  --bg-sidebar: #1A201C;
+  --bg-card: #202722;
+  --border-subtle: #2C352F;
+  --border-hover: #3C4940;
+  --text-main: #EDF2ED;
+  --text-muted: #95A397;
+  --accent: #82A388;
+  --accent-soft: #233126;
+  --accent-hover: #96B79C;
+  --accent-contrast: #111812;
+  --tag-bg: #222E25;
+  --tag-text: #B4CBB8;
+}
+
+/* 2. MUTED LAVENDER & CLOUD (Dreamy, Introspective) */
+html[data-theme="lavender"][data-mode="light"] {
+  --bg-base: #F9F8FC;
+  --bg-sidebar: #F2F0F7;
+  --bg-card: #FFFFFF;
+  --border-subtle: #E6E2EE;
+  --border-hover: #D5CEE2;
+  --text-main: #2D2738;
+  --text-muted: #756D84;
+  --accent: #7C6F9D;
+  --accent-soft: #EDEAF5;
+  --accent-hover: #6B5E8C;
+  --accent-contrast: #FFFFFF;
+  --tag-bg: #F0EDF8;
+  --tag-text: #5D507B;
+}
+html[data-theme="lavender"][data-mode="dark"] {
+  --bg-base: #15131A;
+  --bg-sidebar: #1D1A24;
+  --bg-card: #23202C;
+  --border-subtle: #312C3E;
+  --border-hover: #433D55;
+  --text-main: #F0EEF5;
+  --text-muted: #9D96AD;
+  --accent: #A598C9;
+  --accent-soft: #2B2539;
+  --accent-hover: #B9ADDC;
+  --accent-contrast: #15111F;
+  --tag-bg: #2C263A;
+  --tag-text: #CEC6E5;
+}
+
+/* 3. WARM TERRACOTTA & SAND (Cozy, Nostalgic, Warm Linen) */
+html[data-theme="terracotta"][data-mode="light"] {
+  --bg-base: #FAF7F3;
+  --bg-sidebar: #F3EFE9;
+  --bg-card: #FFFFFF;
+  --border-subtle: #E8E2D8;
+  --border-hover: #D8CFBE;
+  --text-main: #362E29;
+  --text-muted: #7B7066;
+  --accent: #B26C52;
+  --accent-soft: #F7EDE7;
+  --accent-hover: #9E5B42;
+  --accent-contrast: #FFFFFF;
+  --tag-bg: #F5EAE3;
+  --tag-text: #8C4D35;
+}
+html[data-theme="terracotta"][data-mode="dark"] {
+  --bg-base: #1A1614;
+  --bg-sidebar: #221D1A;
+  --bg-card: #2B2421;
+  --border-subtle: #3D3430;
+  --border-hover: #524641;
+  --text-main: #F4EFEB;
+  --text-muted: #A89C94;
+  --accent: #D68F74;
+  --accent-soft: #382A24;
+  --accent-hover: #E5A38A;
+  --accent-contrast: #1F1512;
+  --tag-bg: #372A24;
+  --tag-text: #ECC3B3;
+}
+
+/* 4. NORDIC SLATE & SKY (Serene, Crisp, Scandinavian) */
+html[data-theme="nordic"][data-mode="light"] {
+  --bg-base: #F6F8FA;
+  --bg-sidebar: #ECF0F4;
+  --bg-card: #FFFFFF;
+  --border-subtle: #DCE3EA;
+  --border-hover: #C6D1DC;
+  --text-main: #222B34;
+  --text-muted: #647382;
+  --accent: #557A95;
+  --accent-soft: #E6EFF6;
+  --accent-hover: #466780;
+  --accent-contrast: #FFFFFF;
+  --tag-bg: #E8F0F7;
+  --tag-text: #3E5F79;
+}
+html[data-theme="nordic"][data-mode="dark"] {
+  --bg-base: #13171B;
+  --bg-sidebar: #1A2026;
+  --bg-card: #20272F;
+  --border-subtle: #2C3742;
+  --border-hover: #3C4A59;
+  --text-main: #EDF1F5;
+  --text-muted: #91A0B0;
+  --accent: #7AA2C2;
+  --accent-soft: #212F3D;
+  --accent-hover: #90B5D5;
+  --accent-contrast: #10161C;
+  --tag-bg: #22303E;
+  --tag-text: #B4D0E7;
+}
+
+body {
+  background-color: var(--bg-base);
+  color: var(--text-main);
+  transition: background-color 0.22s ease, border-color 0.22s ease, color 0.15s ease;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+/* Hide scrollbars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Animations */
+@keyframes slideUp {
+  from { transform: translateY(100%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.slide-up {
+  animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.fade-in {
+  animation: fadeIn 0.2s ease-out;
+}
+
+/* Zen Mode Canvas */
+.zen-mode-active {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 0 !important;
+  z-index: 60 !important;
+}
+.zen-mode-active #editor-body-container {
+  max-width: 820px !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  width: 100% !important;
+}
