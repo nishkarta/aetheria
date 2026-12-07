@@ -14,7 +14,7 @@ import {
   X
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, DbMemory } from '../../lib/db';
+import { db, DbMemory, syncMemoriesToLocalStorage } from '../../lib/db';
 import { useAppStore } from '../../stores/useAppStore';
 import { JournalEntry } from '@aetheria/core';
 import { AudioPlayerCard } from './AudioPlayerCard';
@@ -42,6 +42,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     activeTagFilter, 
     setTagFilter, 
     openDetailModal,
+    openEditorModal,
     setActiveTab,
     setSelectedLocationFilter
   } = useAppStore();
@@ -116,6 +117,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   const handleToggleFav = async (id: string, current: boolean) => {
     try {
       await db.memories.update(id, { isFavorite: !current });
+      await syncMemoriesToLocalStorage();
     } catch {
       // Fallback
     }
@@ -126,6 +128,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     if (window.confirm(`Delete reflection "${entry.title}"?`)) {
       try {
         await db.memories.delete(entry.id);
+        await syncMemoriesToLocalStorage({ allowEmpty: true });
       } catch (err) {
         console.error('Failed to delete reflection:', err);
       }
@@ -210,15 +213,35 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
       {/* Feed Memory Cards */}
       <div className="space-y-4 sm:space-y-6">
         {filteredEntries.length === 0 ? (
-          <div className="text-center py-12 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-3xl p-6">
-            <p className="text-sm text-[var(--text-muted)]">No memories found matching your filters.</p>
-            {activeTagFilter && (
+          <div className="text-center py-16 px-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-3xl space-y-3 shadow-xs">
+            <div className="w-12 h-12 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center mx-auto text-xl font-bold shadow-2xs">
+              📖
+            </div>
+            <h3 className="text-base font-semibold text-[var(--text-main)]">
+              {allEntries.length === 0 ? 'No memories recorded yet' : 'No memories found matching your filters'}
+            </h3>
+            <p className="text-xs text-[var(--text-muted)] max-w-sm mx-auto leading-relaxed">
+              {allEntries.length === 0
+                ? 'Capture your first moment, thought, or audio memo to begin your private journal.'
+                : 'Try adjusting or clearing your search and filter criteria.'}
+            </p>
+            {allEntries.length === 0 ? (
               <button
-                onClick={() => setTagFilter(null)}
-                className="mt-3 px-3 py-1.5 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-medium cursor-pointer"
+                type="button"
+                onClick={openEditorModal}
+                className="px-4 py-2 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold rounded-xl transition-all cursor-pointer shadow-xs inline-flex items-center gap-1.5 mt-1"
               >
-                Clear Tag Filter ({activeTagFilter})
+                <span>+ Record First Reflection</span>
               </button>
+            ) : (
+              activeTagFilter && (
+                <button
+                  onClick={() => setTagFilter(null)}
+                  className="mt-3 px-3 py-1.5 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-medium cursor-pointer"
+                >
+                  Clear Tag Filter ({activeTagFilter})
+                </button>
+              )
             )}
           </div>
         ) : (
@@ -231,14 +254,16 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
               typeof entry.location === 'string'
                 ? entry.location
                 : (entry as any).location?.name || '';
-            const weatherObj =
-              (entry as any).weather && typeof (entry as any).weather === 'object'
-                ? (entry as any).weather
-                : {
-                    icon: (entry as DbMemory).weatherIcon || '🌤️',
-                    temperatureC: 21,
-                    condition: (entry as DbMemory).weather || 'Mild & Sunny',
-                  };
+            const rawWeather = (entry as any).weather;
+            const weatherIcon =
+              rawWeather && typeof rawWeather === 'object'
+                ? rawWeather.icon || '🌤️'
+                : (entry as DbMemory).weatherIcon || '🌤️';
+            const rawWeatherText =
+              rawWeather && typeof rawWeather === 'object'
+                ? (entry as any).weatherDetailed || `${rawWeather.temperatureC}°C ${rawWeather.condition}`
+                : (entry as DbMemory).weatherDetailed || (entry as DbMemory).weather || '21°C Mild & Sunny';
+            const weatherText = rawWeatherText.replace(/^(\d+°[CF]\s+)\1+/i, '$1').trim();
             const dateStr = (entry as DbMemory).date || (entry as any).entryDate || entry.createdAt;
 
             return (
@@ -270,9 +295,9 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                       <span className="font-medium text-[var(--text-main)]">
                         {formatEntryDate(dateStr)}
                       </span>
-                      {weatherObj && (
+                      {weatherText && (
                         <span className="flex items-center gap-1">
-                          {weatherObj.icon} {weatherObj.temperatureC}°C {weatherObj.condition}
+                          {weatherIcon} {weatherText}
                         </span>
                       )}
                       {locName && (

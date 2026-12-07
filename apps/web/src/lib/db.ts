@@ -387,13 +387,143 @@ export class AetheriaDatabase extends Dexie {
 
 export const db = new AetheriaDatabase();
 
-// Populate on database creation (Dexie native first-open hook)
-db.on('populate', () => {
-  db.memories.bulkAdd(SEED_MEMORIES);
-  db.mediaVault.bulkAdd(SEED_MEDIA);
-});
-
+export const DB_INITIALIZED_KEY = 'aetheria_db_initialized';
 export const TOUR_DISMISSED_KEY = 'aetheria_tour_dismissed';
+export const VAULT_MIRROR_KEY = 'aetheria_vault_mirror_v1';
+
+export const SEED_MEMORY_IDS = ['entry-1', 'entry-2', 'entry-3', 'entry-5', 'entry-6', 'entry-7'];
+export const SEED_MEDIA_IDS = ['media-sf-1', 'media-kyoto-1', 'media-paris-1', 'media-norway-1', 'media-bigsur-1', 'media-sf-2'];
+
+export interface VaultMirrorPayload {
+  version: 1;
+  updatedAt: string;
+  memories: DbMemory[];
+  mediaVault: DbMediaItem[];
+}
+
+export interface VaultBackupPayload {
+  app: string;
+  version: 1;
+  exportedAt: string;
+  counts: {
+    memories: number;
+    media: number;
+  };
+  memories: DbMemory[];
+  mediaVault: DbMediaItem[];
+}
+
+/**
+ * Strips non-serializable binary Blobs from audio memo while preserving
+ * all text, coordinates, dates, moods, tags, quotes, and 384-d vector embeddings.
+ */
+export function sanitizeMemoryForMirror(memory: DbMemory): DbMemory {
+  if (memory.audio && memory.audio.blob) {
+    const { blob, ...audioWithoutBlob } = memory.audio;
+    return { ...memory, audio: audioWithoutBlob };
+  }
+  return memory;
+}
+
+/**
+ * Syncs all user records in Dexie to a crash-proof localStorage mirror.
+ * Automatically filters out any hardcoded seed items before writing.
+ * Never overwrites a non-empty localStorage mirror with an empty array unless
+ * `allowEmpty: true` is explicitly passed (e.g. after an intentional user delete).
+ */
+export async function syncMemoriesToLocalStorage(options?: { allowEmpty?: boolean }): Promise<void> {
+  if (typeof window === 'undefined') return;
+
+  const allowEmpty = options?.allowEmpty ?? false;
+
+  try {
+    const [rawMemories, rawMedia] = await Promise.all([
+      db.memories.toArray(),
+      db.mediaVault.toArray(),
+    ]);
+
+    const seedMemSet = new Set(SEED_MEMORY_IDS);
+    const seedMediaSet = new Set(SEED_MEDIA_IDS);
+
+    const nonSeedMemories = rawMemories.filter((m) => !seedMemSet.has(m.id));
+    const nonSeedMedia = rawMedia.filter((m) => !seedMediaSet.has(m.id));
+
+    // Guard: NEVER wipe an existing non-empty backup with [] unless explicitly allowed
+    if (!allowEmpty && nonSeedMemories.length === 0 && nonSeedMedia.length === 0) {
+      const existingRaw = localStorage.getItem(VAULT_MIRROR_KEY);
+      if (existingRaw) {
+        try {
+          const existing = JSON.parse(existingRaw);
+          const hasExistingMemories = Array.isArray(existing?.memories) && existing.memories.length > 0;
+          const hasExistingMedia = Array.isArray(existing?.mediaVault) && existing.mediaVault.length > 0;
+          if (hasExistingMemories || hasExistingMedia) {
+            console.warn('[Aetheria Mirror] Prevented empty overwrite of non-empty localStorage mirror.');
+            return;
+          }
+        } catch {
+          // Ignore parse error on corrupt mirror
+        }
+      }
+    }
+
+    const sanitizedMemories = nonSeedMemories.map(sanitizeMemoryForMirror);
+
+    const payload: VaultMirrorPayload = {
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      memories: sanitizedMemories,
+      mediaVault: nonSeedMedia,
+    };
+
+    localStorage.setItem(VAULT_MIRROR_KEY, JSON.stringify(payload));
+    localStorage.setItem(DB_INITIALIZED_KEY, 'true');
+  } catch (err: any) {
+    // If quota is exceeded due to high-res media snapshots, save text & metadata safely
+    if (err && (err.name === 'QuotaExceededError' || err.code === 22)) {
+      try {
+        console.warn('[Aetheria Mirror] Storage quota hit; pruning large thumbnails for mirror.');
+        const rawMemories = await db.memories.toArray();
+        const seedMemSet = new Set(SEED_MEMORY_IDS);
+        const nonSeedMemories = rawMemories.filter((m) => !seedMemSet.has(m.id));
+
+        if (!allowEmpty && nonSeedMemories.length === 0) {
+          const existingRaw = localStorage.getItem(VAULT_MIRROR_KEY);
+          if (existingRaw) {
+            try {
+              const existing = JSON.parse(existingRaw);
+              if (Array.isArray(existing?.memories) && existing.memories.length > 0) {
+                return;
+              }
+            } catch {
+              // Ignore
+            }
+          }
+        }
+
+        const textMemories = nonSeedMemories.map((m) => {
+          const sanitized = sanitizeMemoryForMirror(m);
+          if (sanitized.image && sanitized.image.length > 50000) {
+            return { ...sanitized, image: undefined, photos: [] };
+          }
+          return sanitized;
+        });
+
+        const payload: VaultMirrorPayload = {
+          version: 1,
+          updatedAt: new Date().toISOString(),
+          memories: textMemories,
+          mediaVault: [],
+        };
+        localStorage.setItem(VAULT_MIRROR_KEY, JSON.stringify(payload));
+        localStorage.setItem(DB_INITIALIZED_KEY, 'true');
+      } catch (fallbackErr) {
+        console.warn('[Aetheria Mirror] Failed to write fallback mirror:', fallbackErr);
+      }
+    } else {
+      console.warn('[Aetheria Mirror] Failed to sync mirror to localStorage:', err);
+    }
+  }
+}
 
 /**
  * Checks whether the user has dismissed the initial tour / onboarding.
@@ -403,6 +533,7 @@ export function isTourDismissed(): boolean {
   try {
     return (
       localStorage.getItem(TOUR_DISMISSED_KEY) === 'true' ||
+      localStorage.getItem(DB_INITIALIZED_KEY) === 'true' ||
       localStorage.getItem('aetheria_has_dismissed_tour') === 'true' ||
       localStorage.getItem('aetheria_initial_tour_dismissed') === 'true'
     );
@@ -419,6 +550,7 @@ export function dismissTour(): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(TOUR_DISMISSED_KEY, 'true');
+    localStorage.setItem(DB_INITIALIZED_KEY, 'true');
   } catch (err) {
     console.warn('[Aetheria DB] Failed to save tour dismissal state:', err);
   }
@@ -430,23 +562,25 @@ export function dismissTour(): void {
  * storage pressure or device memory constraints.
  */
 export async function requestPersistentStorage(): Promise<boolean> {
-  if (typeof window === 'undefined' || !('storage' in navigator) || !navigator.storage.persist) {
+  if (typeof window === 'undefined' || !('storage' in navigator)) {
     return false;
   }
   try {
+    let isPersisted = false;
     if (navigator.storage.persisted) {
-      const alreadyPersisted = await navigator.storage.persisted();
-      if (alreadyPersisted) {
-        return true;
-      }
+      isPersisted = await navigator.storage.persisted();
     }
-    const granted = await navigator.storage.persist();
-    if (granted) {
-      console.info('[Aetheria Storage] Persistent storage successfully granted.');
+    if (!isPersisted && navigator.storage.persist) {
+      isPersisted = await navigator.storage.persist();
+    }
+
+    if (navigator.storage.persisted) {
+      console.log('Storage persisted:', await navigator.storage.persisted());
     } else {
-      console.warn('[Aetheria Storage] Persistent storage request was not granted by browser.');
+      console.log('Storage persisted:', isPersisted);
     }
-    return granted;
+
+    return isPersisted;
   } catch (err) {
     console.warn('[Aetheria Storage] Error requesting persistent storage:', err);
     return false;
@@ -467,39 +601,193 @@ export async function isStoragePersisted(): Promise<boolean> {
   }
 }
 
-/**
- * Helper to ensure database is seeded if already existing but empty.
- *
- * SEED GUARD RULES:
- * 1. NEVER calls db.memories.clear() or deletes the database on startup.
- * 2. Seeding ONLY occurs if (await db.memories.count()) === 0 AND the user has never dismissed the initial tour.
- * 3. If custom memories exist, NEVER re-seeds or overwrites them on dev-server restart or page reload.
- */
-export async function ensureDbSeeded(): Promise<void> {
-  if (typeof window === 'undefined') return;
+let initPromise: Promise<void> | null = null;
 
-  // 1. Storage persistence check on app initialization
-  await requestPersistentStorage();
+/**
+ * Startup initialization (concurrency-safe singleton per page load):
+ * 1. Actively purges hardcoded seed items from IndexedDB and localStorage mirror.
+ * 2. Auto-seeding is completely disabled (no bulkAdd(SEED_MEMORIES)).
+ * 3. Auto-heals missing custom user memories from localStorage mirror.
+ */
+export function ensureDbSeeded(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  if (initPromise) return initPromise;
+
+  initPromise = (async () => {
+    // 1. Force active persistent storage permission request
+    await requestPersistentStorage();
+
+    // 2. Ensure IndexedDB is open before reading or restoring
+    await db.open();
+
+    const seedMemSet = new Set(SEED_MEMORY_IDS);
+    const seedMediaSet = new Set(SEED_MEDIA_IDS);
+
+    try {
+      // 3. PURGE STEP 1: Clean localStorage mirror of any seed items BEFORE reading/restoring
+      const rawMirrorPre = localStorage.getItem(VAULT_MIRROR_KEY);
+      if (rawMirrorPre) {
+        try {
+          const mirror = JSON.parse(rawMirrorPre);
+          if (mirror && Array.isArray(mirror.memories)) {
+            mirror.memories = mirror.memories.filter((m: DbMemory) => !seedMemSet.has(m.id));
+            mirror.mediaVault = Array.isArray(mirror.mediaVault)
+              ? mirror.mediaVault.filter((m: DbMediaItem) => !seedMediaSet.has(m.id))
+              : [];
+            localStorage.setItem(VAULT_MIRROR_KEY, JSON.stringify(mirror));
+          }
+        } catch (err) {
+          console.warn('[Aetheria DB] Error cleaning seed items from localStorage mirror:', err);
+        }
+      }
+
+      // 4. PURGE STEP 2: Delete any existing seed items from IndexedDB
+      await db.memories.bulkDelete(SEED_MEMORY_IDS);
+      await db.mediaVault.bulkDelete(SEED_MEDIA_IDS);
+
+      // 5. Mark DB as initialized and tour dismissed so auto-seeding is permanently locked out
+      localStorage.setItem(DB_INITIALIZED_KEY, 'true');
+      localStorage.setItem(TOUR_DISMISSED_KEY, 'true');
+
+      // 6. Restore user memories from cleaned localStorage mirror if any are missing from IndexedDB
+      const rawMirror = localStorage.getItem(VAULT_MIRROR_KEY);
+      if (rawMirror) {
+        try {
+          const mirror: VaultMirrorPayload = JSON.parse(rawMirror);
+          if (Array.isArray(mirror.memories) && mirror.memories.length > 0) {
+            const userMemories = mirror.memories.filter((m: DbMemory) => !seedMemSet.has(m.id));
+            const existingMemoryIds = new Set(await db.memories.toCollection().primaryKeys());
+            const missingMemories = userMemories.filter((m: DbMemory) => !existingMemoryIds.has(m.id));
+
+            if (missingMemories.length > 0) {
+              console.info(`[Aetheria DB] Auto-healing: restoring ${missingMemories.length} user memories from localStorage mirror.`);
+              await db.memories.bulkPut(missingMemories);
+            }
+          }
+          if (Array.isArray(mirror.mediaVault) && mirror.mediaVault.length > 0) {
+            const userMedia = mirror.mediaVault.filter((m: DbMediaItem) => !seedMediaSet.has(m.id));
+            const existingMediaIds = new Set(await db.mediaVault.toCollection().primaryKeys());
+            const missingMedia = userMedia.filter((m: DbMediaItem) => !existingMediaIds.has(m.id));
+
+            if (missingMedia.length > 0) {
+              console.info(`[Aetheria DB] Auto-healing: restoring ${missingMedia.length} user media items from localStorage mirror.`);
+              await db.mediaVault.bulkPut(missingMedia);
+            }
+          }
+        } catch (mirrorErr) {
+          console.warn('[Aetheria DB] Error reading vault mirror:', mirrorErr);
+        }
+      }
+
+      // 7. Keep localStorage mirror in sync with cleaned state (never overwrites non-empty mirror with [])
+      await syncMemoriesToLocalStorage();
+    } catch (err) {
+      console.error('[Aetheria DB] Failed in ensureDbSeeded initialization:', err);
+    }
+  })();
+
+  return initPromise;
+}
+
+/**
+ * Exports all reflections and media vault items into a downloadable JSON backup.
+ */
+export async function exportVaultJson(): Promise<{ success: boolean; filename: string; count: number }> {
+  if (typeof window === 'undefined') {
+    throw new Error('Export is only available in the browser');
+  }
 
   try {
-    // 2. If user dismissed the initial tour, never re-seed (clean slate respected)
-    if (isTourDismissed()) {
-      return;
-    }
+    const [memories, mediaVault] = await Promise.all([
+      db.memories.toArray(),
+      db.mediaVault.toArray(),
+    ]);
 
-    // 3. Count existing memories
-    const memoryCount = await db.memories.count();
+    const cleanMemories = memories.map(sanitizeMemoryForMirror);
 
-    // 4. SEED GUARD: Only seed if count is strictly 0. Never overwrite or re-seed existing memories.
-    if (memoryCount === 0) {
-      await db.memories.bulkAdd(SEED_MEMORIES);
-    }
+    const backupData: VaultBackupPayload = {
+      app: 'Aetheria Journal',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      counts: {
+        memories: cleanMemories.length,
+        media: mediaVault.length,
+      },
+      memories: cleanMemories,
+      mediaVault,
+    };
 
-    const mediaCount = await db.mediaVault.count();
-    if (mediaCount === 0) {
-      await db.mediaVault.bulkAdd(SEED_MEDIA);
-    }
+    const jsonString = JSON.stringify(backupData, null, 2);
+    const blob = new Blob([jsonString], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+
+    const dateStr = new Date().toISOString().split('T')[0];
+    const filename = `aetheria-backup-${dateStr}.json`;
+
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    return {
+      success: true,
+      filename,
+      count: cleanMemories.length,
+    };
   } catch (err) {
-    console.error('[Aetheria DB] Failed to initialize Aetheria local database:', err);
+    console.error('[Aetheria Backup] Failed to export vault JSON:', err);
+    throw err;
+  }
+}
+
+/**
+ * Imports a JSON backup file, upserts all records into IndexedDB, and updates the localStorage mirror.
+ */
+export async function importVaultJson(file: File): Promise<{ success: boolean; memoryCount: number; mediaCount: number }> {
+  if (typeof window === 'undefined') {
+    throw new Error('Import is only available in the browser');
+  }
+
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text);
+
+    // Validate payload
+    const memories: DbMemory[] = Array.isArray(data.memories)
+      ? data.memories
+      : Array.isArray(data)
+      ? data
+      : null;
+
+    if (!memories || !Array.isArray(memories)) {
+      throw new Error('Invalid backup file: missing memories array');
+    }
+
+    const mediaVault: DbMediaItem[] = Array.isArray(data.mediaVault) ? data.mediaVault : [];
+
+    // Upsert all memories and media into IndexedDB
+    if (memories.length > 0) {
+      await db.memories.bulkPut(memories);
+    }
+    if (mediaVault.length > 0) {
+      await db.mediaVault.bulkPut(mediaVault);
+    }
+
+    // Set locks and mirror immediately
+    localStorage.setItem(DB_INITIALIZED_KEY, 'true');
+    localStorage.setItem(TOUR_DISMISSED_KEY, 'true');
+    await syncMemoriesToLocalStorage();
+
+    return {
+      success: true,
+      memoryCount: memories.length,
+      mediaCount: mediaVault.length,
+    };
+  } catch (err) {
+    console.error('[Aetheria Backup] Failed to import vault JSON:', err);
+    throw err;
   }
 }

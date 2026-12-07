@@ -9,7 +9,7 @@ import {
   Star
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, DbMediaItem } from '../../../lib/db';
+import { db, DbMediaItem, syncMemoriesToLocalStorage } from '../../../lib/db';
 import { useAppStore } from '../../../stores/useAppStore';
 import { MediaItem } from '@aetheria/core';
 import { PageContainer } from '../../../components/layout/PageContainer';
@@ -68,6 +68,7 @@ export const MediaVaultView: React.FC<MediaVaultViewProps> = ({
 
           try {
             await db.mediaVault.add(newMedia);
+            await syncMemoriesToLocalStorage();
           } catch (err) {
             console.error('Failed to add photo to Dexie mediaVault:', err);
           }
@@ -83,6 +84,7 @@ export const MediaVaultView: React.FC<MediaVaultViewProps> = ({
     e.stopPropagation();
     try {
       await db.mediaVault.update(id, { isFavorite: !current });
+      await syncMemoriesToLocalStorage();
     } catch (err) {
       console.error('Failed to update mediaVault favorite:', err);
     }
@@ -93,6 +95,7 @@ export const MediaVaultView: React.FC<MediaVaultViewProps> = ({
     if (window.confirm(`Delete photo "${title || 'item'}" from vault?`)) {
       try {
         await db.mediaVault.delete(id);
+        await syncMemoriesToLocalStorage({ allowEmpty: true });
       } catch (err) {
         console.error('Failed to delete photo from vault:', err);
       }
@@ -279,8 +282,21 @@ export const MediaVaultView: React.FC<MediaVaultViewProps> = ({
         </div>
       ) : (
         /* Filmstrip / Timeline List Layout */
-        <div className="space-y-4">
-          {filteredItems.map((item, idx) => {
+        filteredItems.length === 0 ? (
+          <div className="text-center py-12 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-3xl p-6 space-y-2">
+            <p className="text-sm font-semibold text-[var(--text-main)]">Your photo vault is empty</p>
+            <p className="text-xs text-[var(--text-muted)]">Encrypted snapshots attached to your memories will appear here.</p>
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className="mt-2 px-3.5 py-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-xs font-semibold cursor-pointer shadow-xs inline-flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Upload photo
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {filteredItems.map((item, idx) => {
             const photoSrc = (item as DbMediaItem).image || (item as any).url || (item as any).thumbnailUrl;
             const itemLoc = (item as any).locationName || (item as any).location || 'Unknown Location';
             const itemDate = (item as any).dateCaptured || (item as any).date;
@@ -348,6 +364,7 @@ export const MediaVaultView: React.FC<MediaVaultViewProps> = ({
             );
           })}
         </div>
+        )
       )}
     </PageContainer>
   );

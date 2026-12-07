@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI, Type } from '@google/genai';
 
-// Helper timeout agar request tidak menggantung jika server Google overload
+const CANDIDATE_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-flash-latest',
+] as const;
+
+// Helper timeout so requests never hang if upstream is overloaded
 function withTimeout<T>(promise: Promise<T>, ms: number, modelName: string): Promise<T> {
   return Promise.race([
     promise,
@@ -9,6 +16,36 @@ function withTimeout<T>(promise: Promise<T>, ms: number, modelName: string): Pro
       setTimeout(() => reject(new Error(`Timeout: Model ${modelName} did not respond within ${ms / 1000}s`)), ms)
     ),
   ]);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function extractErrorStatusAndCode(err: any): { status?: number; message: string } {
+  const rawMessage = String(err?.message || err || '');
+  const numericStatus = Number(err?.status || err?.code || err?.error?.code);
+  if (!Number.isNaN(numericStatus) && numericStatus > 0) {
+    return { status: numericStatus, message: rawMessage };
+  }
+  const match = rawMessage.match(/\b(404|429|500|502|503|504)\b/);
+  return {
+    status: match ? Number(match[1]) : undefined,
+    message: rawMessage,
+  };
+}
+
+function isTransient503(err: any): boolean {
+  const { status, message } = extractErrorStatusAndCode(err);
+  return status === 503 || /UNAVAILABLE|high demand|overloaded/i.test(message);
+}
+
+function shouldFallbackToNextModel(err: any): boolean {
+  const { status, message } = extractErrorStatusAndCode(err);
+  if (status && [404, 429, 500, 502, 503, 504].includes(status)) {
+    return true;
+  }
+  return /UNAVAILABLE|RESOURCE_EXHAUSTED|NOT_FOUND|Timeout|ECONNRESET|fetch failed/i.test(message);
 }
 
 export async function POST(request: NextRequest) {
@@ -30,7 +67,9 @@ export async function POST(request: NextRequest) {
 
     const arrayBuffer = await audioFile.arrayBuffer();
     const base64Audio = Buffer.from(arrayBuffer).toString('base64');
-    const mimeType = audioFile.type || 'audio/webm';
+    // Strip codec params (e.g. "audio/webm;codecs=opus" -> "audio/webm") for Gemini inlineData compatibility
+    const mimeType = (audioFile.type || 'audio/webm').split(';')[0]?.trim() || 'audio/webm';
+    console.log(`[Aetheria AI] Voice auto-fill request: rawType=${audioFile.type}, normalizedMime=${mimeType}, bytes=${arrayBuffer.byteLength}`);
 
     const ai = new GoogleGenAI({ apiKey });
 
@@ -82,39 +121,68 @@ Format the output strictly according to the requested JSON schema.`;
       { text: promptText },
     ];
 
-    // gemini-3.5-flash-lite ditaruh di awal karena responsif dan bebas antrean
-    const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
     let responseText: string | null = null;
     let lastError: any = null;
 
-    for (const modelName of candidateModels) {
-      try {
-        console.log(`[Aetheria AI] Attempting reflection generation with: ${modelName}`);
+    for (const modelName of CANDIDATE_MODELS) {
+      const maxAttemptsForModel = 2; // Up to 1 retry with 800ms backoff on transient 503
+      for (let attempt = 1; attempt <= maxAttemptsForModel; attempt++) {
+        try {
+          console.log(`[Aetheria AI] Attempting reflection generation with: ${modelName} (attempt ${attempt})`);
 
-        // Maksimal tunggu 12 detik per model
-        const response = await withTimeout(
-          ai.models.generateContent({
-            model: modelName,
-            contents: [{ role: 'user', parts: contentParts }],
-            config: requestConfig,
-          }),
-          12000,
-          modelName
-        );
+          const response = await withTimeout(
+            ai.models.generateContent({
+              model: modelName,
+              contents: [{ role: 'user', parts: contentParts }],
+              config: requestConfig,
+            }),
+            20000,
+            modelName
+          );
 
-        if (response.text) {
-          responseText = response.text;
-          console.log(`[Aetheria AI] Success using: ${modelName}`);
+          if (response.text) {
+            responseText = response.text;
+            console.log(`[Aetheria AI] Success using: ${modelName}`);
+            break;
+          }
+          throw new Error(`Empty response from ${modelName}`);
+        } catch (err: any) {
+          lastError = err;
+          const { status, message } = extractErrorStatusAndCode(err);
+
+          if (attempt === 1 && isTransient503(err)) {
+            console.warn(`[Aetheria AI] Transient 503 on ${modelName}; retrying after 800ms...`);
+            await sleep(800);
+            continue;
+          }
+
+          console.warn(
+            `[Aetheria AI] Model ${modelName} failed (${status ?? 'unknown'}): ${message}. ${
+              shouldFallbackToNextModel(err) ? 'Falling back to next model...' : 'Stopping.'
+            }`
+          );
           break;
         }
-      } catch (err: any) {
-        lastError = err;
-        console.warn(`[Aetheria AI] Model ${modelName} failed or timed out: ${err?.message || err}. Moving to next candidate...`);
       }
+
+      if (responseText) break;
+      if (lastError && !shouldFallbackToNextModel(lastError)) break;
     }
 
     if (!responseText) {
-      throw lastError || new Error('All candidate models failed or timed out.');
+      const { status, message } = extractErrorStatusAndCode(lastError);
+      console.error(
+        `[Aetheria AI] All voice auto-fill models failed (mimeType=${mimeType}, status=${status ?? 'unknown'}):`,
+        message,
+        lastError
+      );
+      return NextResponse.json(
+        {
+          error: 'Voice AI is temporarily busy—your audio recording is still saved, or try again in a moment.',
+          code: 'AI_UNAVAILABLE',
+        },
+        { status: 503 }
+      );
     }
 
     const parsedData = JSON.parse(responseText);
@@ -122,8 +190,11 @@ Format the output strictly according to the requested JSON schema.`;
   } catch (error: any) {
     console.error('Error in /api/ai/transcribe-reflect:', error);
     return NextResponse.json(
-      { error: error?.message || 'Failed to process voice reflection' },
-      { status: 500 }
+      {
+        error: 'Voice AI is temporarily busy—your audio recording is still saved, or try again in a moment.',
+        code: 'AI_UNAVAILABLE',
+      },
+      { status: 503 }
     );
   }
 }

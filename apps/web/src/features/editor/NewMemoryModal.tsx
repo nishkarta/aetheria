@@ -13,7 +13,7 @@ import {
   ListOrdered,
   Loader2
 } from 'lucide-react';
-import { db, DbMemory, DbMediaItem } from '../../lib/db';
+import { db, DbMemory, DbMediaItem, syncMemoriesToLocalStorage } from '../../lib/db';
 import { useAppStore } from '../../stores/useAppStore';
 import { useAudioRecorder, formatSeconds } from '../../hooks/useAudioRecorder';
 import { AudioPlayerCard } from '../../components/AudioPlayerCard';
@@ -93,6 +93,7 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
   // AI Voice-to-Reflection state
   const [isAiProcessing, setIsAiProcessing] = useState(false);
   const [aiProcessingStep, setAiProcessingStep] = useState<string>('');
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const handleGenerateFromVoice = async () => {
     if (isAiProcessing) return;
@@ -108,10 +109,11 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
     }
 
     if (!blob) {
-      alert('Please record an audio reflection first before generating insights.');
+      setAiError('Please record an audio reflection first before generating insights.');
       return;
     }
 
+    setAiError(null);
     setIsAiProcessing(true);
     setAiProcessingStep('Transcribing audio & synthesizing reflection...');
 
@@ -198,7 +200,15 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
       }
     } catch (err: any) {
       console.error('Voice-to-reflection error:', err);
-      alert(err.message || 'An error occurred while generating reflection from voice.');
+      const rawMsg = String(err?.message || '');
+      const looksLikeRawUpstreamError =
+        rawMsg.startsWith('{') ||
+        /\b(503|429|500|502|504|404)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|Timeout/i.test(rawMsg);
+      setAiError(
+        looksLikeRawUpstreamError || !rawMsg
+          ? 'Voice AI is temporarily busy—your audio recording is still saved, or try again in a moment.'
+          : rawMsg
+      );
     } finally {
       setIsAiProcessing(false);
       setAiProcessingStep('');
@@ -226,6 +236,7 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
       setIsZenMode(false);
       setIsAiProcessing(false);
       setAiProcessingStep('');
+      setAiError(null);
       if (editorContentRef.current) {
         editorContentRef.current.innerHTML = '';
       }
@@ -245,6 +256,7 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
     clearAudio();
     setIsAiProcessing(false);
     setAiProcessingStep('');
+    setAiError(null);
     if (editorContentRef.current) {
       editorContentRef.current.innerHTML = '';
     }
@@ -359,6 +371,11 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
 
     const memoryId = `entry-${Date.now()}`;
 
+    const cleanWeather = (formData.weather.trim() || '21°C Mild & Sunny').replace(
+      /^(\d+°[CF]\s+)\1+/i,
+      '$1'
+    );
+
     const newMemory: DbMemory = {
       id: memoryId,
       userId: 'user-1',
@@ -369,8 +386,8 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
       entryDate: nowIso,
       createdAt: nowIso,
       updatedAt: nowIso,
-      weather: formData.weather.trim() || '21°C Mild & Sunny',
-      weatherDetailed: formData.weather.trim(),
+      weather: cleanWeather,
+      weatherDetailed: cleanWeather,
       weatherIcon: '🌤️',
       location: cleanLocation,
       lat,
@@ -420,6 +437,9 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
         await db.mediaVault.add(mediaRecord);
       }
 
+      // Sync to crash-proof localStorage mirror immediately after Dexie write resolves
+      await syncMemoriesToLocalStorage();
+
       // 3. Background semantic embedding generation for Semantic Memory Echoes (Pilar 2)
       const textToEmbed = `${newMemory.title}\n${newMemory.content}\n${newMemory.tags.join(' ')}`;
       setTimeout(async () => {
@@ -428,6 +448,7 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
           const embedding = await generateEmbedding(textToEmbed);
           if (embedding && embedding.length > 0) {
             await db.memories.update(memoryId, { embedding });
+            await syncMemoriesToLocalStorage();
             console.log(`[Aetheria Echoes] Generated and stored embedding for memory ${memoryId}`);
           }
         } catch (embedErr) {
@@ -449,6 +470,7 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
     clearAudio();
     setIsAiProcessing(false);
     setAiProcessingStep('');
+    setAiError(null);
     if (editorContentRef.current) {
       editorContentRef.current.innerHTML = '';
     }
@@ -734,10 +756,39 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
           {audioData && (
             <AudioPlayerCard
               audio={audioData}
-              onDelete={clearAudio}
+              onDelete={() => {
+                setAiError(null);
+                clearAudio();
+              }}
               onAutoFill={handleGenerateFromVoice}
               isAutoFilling={isAiProcessing}
             />
+          )}
+
+          {/* Friendly AI Error Banner (preserves recorded audio) */}
+          {aiError && !isAiProcessing && (
+            <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 my-2">
+              <span className="leading-relaxed">{aiError}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                {audioData && (
+                  <button
+                    type="button"
+                    onClick={handleGenerateFromVoice}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-900 dark:text-amber-100 font-medium cursor-pointer transition-colors"
+                  >
+                    Retry
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAiError(null)}
+                  className="p-1 text-amber-700/80 dark:text-amber-200/70 hover:text-amber-900 dark:hover:text-amber-100 cursor-pointer"
+                  aria-label="Dismiss voice AI message"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
           )}
 
           {/* AI Processing Banner */}

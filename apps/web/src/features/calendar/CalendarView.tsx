@@ -48,31 +48,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     }
   });
 
-  // Ensure mockup days (15, 18, 20) are populated when viewing October 2026 if empty
-  if (year === 2026 && month === 9 && entries.length > 0) {
-    if (!entryDayMap[20] || entryDayMap[20].length === 0) {
-      const e20 = entries.find((e) => {
-        const d = (e as DbMemory).date || (e as any).entryDate || '';
-        return d.includes('2026-10-20');
-      }) || entries[0];
-      if (e20) entryDayMap[20] = [e20];
-    }
-    if (!entryDayMap[18] || entryDayMap[18].length === 0) {
-      const e18 = entries.find((e) => {
-        const d = (e as DbMemory).date || (e as any).entryDate || '';
-        return d.includes('2026-10-18');
-      }) || entries[1] || entries[0];
-      if (e18) entryDayMap[18] = [e18];
-    }
-    if (!entryDayMap[15] || entryDayMap[15].length === 0) {
-      const e15 = entries.find((e) => {
-        const d = (e as DbMemory).date || (e as any).entryDate || '';
-        return d.includes('2026-10-15') || d.includes('2026-10-14');
-      }) || entries[2] || entries[0];
-      if (e15) entryDayMap[15] = [e15];
-    }
-  }
-
   const totalMemoriesThisMonth = Object.values(entryDayMap).reduce(
     (acc, list) => acc + list.length,
     0

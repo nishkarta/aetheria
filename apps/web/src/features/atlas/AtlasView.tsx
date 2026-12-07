@@ -15,116 +15,6 @@ interface AtlasViewProps {
   onFilterTimeline?: (locationName: string) => void;
 }
 
-// Fallback high-fidelity entries to guarantee rich popover previews
-const fallbackEntries: {
-  sf: DbMemory[];
-  paris: DbMemory[];
-  kyoto: DbMemory[];
-} = {
-  sf: [
-    {
-      id: 'entry-1',
-      userId: 'user-default',
-      title: 'Sunset Walk along the Shoreline',
-      date: '2026-10-20T18:45:00Z',
-      entryDate: '2026-10-20T18:45:00Z',
-      weather: 'Mild & Sunny',
-      weatherIcon: '🌤️',
-      weatherDetailed: '21°C Mild & Sunny',
-      image: 'https://images.unsplash.com/photo-1506146332389-18140dc7b2fb?auto=format&fit=crop&w=600&q=80',
-      photos: ['https://images.unsplash.com/photo-1506146332389-18140dc7b2fb?auto=format&fit=crop&w=600&q=80'],
-      location: 'San Francisco, CA',
-      lat: 37.7749,
-      lng: -122.4194,
-      mood: '✨ Inspired',
-      moodScore: 5,
-      moodLabel: '✨ Inspired',
-      tags: ['#shoreline', '#sunset', '#clarity'],
-      isEncrypted: false,
-      isFavorite: true,
-      content: 'Wandering along the Embarcadero as the sun dipped behind the city skyline...',
-      createdAt: '2026-10-20T18:45:00Z',
-      updatedAt: '2026-10-20T18:45:00Z',
-    },
-    {
-      id: 'entry-7',
-      userId: 'user-default',
-      title: 'Morning Fog at Embarcadero',
-      date: '2026-10-18T08:15:00Z',
-      entryDate: '2026-10-18T08:15:00Z',
-      weather: 'Cool Fog',
-      weatherIcon: '🌫️',
-      weatherDetailed: '15°C Cool Fog',
-      image: 'https://images.unsplash.com/photo-1501594907352-04cda38ebc29?auto=format&fit=crop&w=600&q=80',
-      photos: ['https://images.unsplash.com/photo-1501594907352-04cda38ebc29?auto=format&fit=crop&w=600&q=80'],
-      location: 'San Francisco, CA',
-      lat: 37.7749,
-      lng: -122.4194,
-      mood: '🌱 Grounding',
-      moodScore: 4,
-      moodLabel: '🌱 Grounding',
-      tags: ['#fog', '#morning', '#coffee'],
-      isEncrypted: false,
-      isFavorite: true,
-      content: 'Early mist resting on the water, smelling of salt and coffee...',
-      createdAt: '2026-10-18T08:15:00Z',
-      updatedAt: '2026-10-18T08:15:00Z',
-    },
-  ],
-  paris: [
-    {
-      id: 'entry-3',
-      userId: 'user-default',
-      title: 'Golden Hour Notebook Sketches',
-      date: '2026-09-28T17:30:00Z',
-      entryDate: '2026-09-28T17:30:00Z',
-      weather: 'Mild & Breezy',
-      weatherIcon: '⛅',
-      weatherDetailed: '19°C Mild & Breezy',
-      image: 'https://images.unsplash.com/photo-1502602898657-3e91760cbb34?auto=format&fit=crop&w=600&q=80',
-      photos: ['https://images.unsplash.com/photo-1502602898657-3e91760cbb34?auto=format&fit=crop&w=600&q=80'],
-      location: 'Paris, France',
-      lat: 48.8566,
-      lng: 2.3522,
-      mood: '🌿 Peaceful',
-      moodScore: 5,
-      moodLabel: '🌿 Peaceful',
-      tags: ['#paris', '#sketching', '#seine'],
-      isEncrypted: false,
-      isFavorite: false,
-      content: 'Sitting beside the Seine while watercolor tints the evening sky gold...',
-      createdAt: '2026-09-28T17:30:00Z',
-      updatedAt: '2026-09-28T17:30:00Z',
-    },
-  ],
-  kyoto: [
-    {
-      id: 'entry-2',
-      userId: 'user-default',
-      title: 'Bamboo Groves & Morning Clarity',
-      date: '2026-09-14T07:20:00Z',
-      entryDate: '2026-09-14T07:20:00Z',
-      weather: 'Fresh Morning',
-      weatherIcon: '🍃',
-      weatherDetailed: '16°C Fresh Morning',
-      image: 'https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=600&q=80',
-      photos: ['https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=600&q=80'],
-      location: 'Kyoto, Japan',
-      lat: 35.0116,
-      lng: 135.7681,
-      mood: '✨ Luminous',
-      moodScore: 5,
-      moodLabel: '✨ Luminous',
-      tags: ['#kyoto', '#bamboo', '#mindfulness'],
-      isEncrypted: false,
-      isFavorite: true,
-      content: 'Towering green culms swaying in unison under soft morning light...',
-      createdAt: '2026-09-14T07:20:00Z',
-      updatedAt: '2026-09-14T07:20:00Z',
-    },
-  ],
-};
-
 export const AtlasView: React.FC<AtlasViewProps> = ({
   entries: propEntries,
   onSelectEntry,
@@ -144,7 +34,7 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
   const [activeRegion, setActiveRegion] = useState<string>(
     activeLocFilter === 'california' ? 'sf' : activeLocFilter || 'all'
   );
-  const [activePinId, setActivePinId] = useState<string | null>('sf');
+  const [activePinId, setActivePinId] = useState<string | null>(null);
   const [carouselIndex, setCarouselIndex] = useState<number>(0);
   const [zoom, setZoom] = useState<number>(1.0);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
@@ -172,14 +62,9 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
     return e.location?.name || '';
   };
 
-  const realSfEntries = entries.filter((e) => getLocationString(e).includes('San Francisco'));
-  const sfEntries = realSfEntries.length > 0 ? realSfEntries : fallbackEntries.sf;
-
-  const realParisEntries = entries.filter((e) => getLocationString(e).includes('Paris'));
-  const parisEntries = realParisEntries.length > 0 ? realParisEntries : fallbackEntries.paris;
-
-  const realKyotoEntries = entries.filter((e) => getLocationString(e).includes('Kyoto'));
-  const kyotoEntries = realKyotoEntries.length > 0 ? realKyotoEntries : fallbackEntries.kyoto;
+  const sfEntries = entries.filter((e) => getLocationString(e).toLowerCase().includes('san francisco'));
+  const parisEntries = entries.filter((e) => getLocationString(e).toLowerCase().includes('paris'));
+  const kyotoEntries = entries.filter((e) => getLocationString(e).toLowerCase().includes('kyoto'));
 
   // Active pin details
   const pinDataMap: Record<
@@ -225,8 +110,8 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
 
   const currentPinData = activePinId ? pinDataMap[activePinId] : null;
   const currentEntries = currentPinData ? currentPinData.entries : [];
-  const currentEntryIndex = carouselIndex % (currentEntries.length || 1);
-  const currentEntry = currentEntries[currentEntryIndex] || currentEntries[0];
+  const currentEntryIndex = currentEntries.length > 0 ? carouselIndex % currentEntries.length : 0;
+  const currentEntry = currentEntries[currentEntryIndex] || null;
 
   const handlePrev = (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -312,13 +197,15 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
     onFilterTimeline?.(cityName);
   };
 
+  const totalLocations = sfEntries.length + parisEntries.length + kyotoEntries.length;
+
   const regionFilters = (
     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-0.5">
       {[
-        { id: 'all', label: `All (${sfEntries.length + parisEntries.length + kyotoEntries.length})` },
-        { id: 'sf', label: `California (${sfEntries.length})` },
-        { id: 'kyoto', label: `Japan (${kyotoEntries.length})` },
-        { id: 'paris', label: `France (${parisEntries.length})` },
+        { id: 'all', label: `All (${totalLocations})` },
+        ...(sfEntries.length > 0 ? [{ id: 'sf', label: `California (${sfEntries.length})` }] : []),
+        ...(kyotoEntries.length > 0 ? [{ id: 'kyoto', label: `Japan (${kyotoEntries.length})` }] : []),
+        ...(parisEntries.length > 0 ? [{ id: 'paris', label: `France (${parisEntries.length})` }] : []),
       ].map((chip) => (
         <button
           key={chip.id}
@@ -343,7 +230,6 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
     </div>
   );
 
-  const totalLocations = sfEntries.length + parisEntries.length + kyotoEntries.length;
   const locationMeta = (
     <span className="text-[11px] font-mono text-[var(--text-muted)] px-2.5 py-1 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-2xs">
       {totalLocations} locations mapped
@@ -360,6 +246,20 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
           onClick={() => setActivePinId(null)}
           className="relative w-full h-[440px] sm:h-[500px] bg-[var(--bg-base)] rounded-2xl border border-[var(--border-subtle)] overflow-hidden select-none"
         >
+          {/* Empty state overlay on map canvas */}
+          {totalLocations === 0 && (
+            <div className="absolute inset-0 flex items-center justify-center p-4 pointer-events-none z-10">
+              <div className="bg-[var(--bg-card)]/90 backdrop-blur-md border border-[var(--border-subtle)] rounded-2xl p-5 text-center shadow-md max-w-xs pointer-events-auto space-y-2">
+                <div className="text-3xl">🗺️</div>
+                <h4 className="text-xs sm:text-sm font-semibold text-[var(--text-main)]">
+                  No locations mapped yet
+                </h4>
+                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                  Reflections recorded with a location will be pinned here across your atlas.
+                </p>
+              </div>
+            </div>
+          )}
           {/* Vector Map SVG Canvas */}
           <svg
             id="world-vector-map"
@@ -500,7 +400,7 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
 
           {/* ================= MAP PINS ================= */}
           {/* PIN 1: SAN FRANCISCO */}
-          {(activeRegion === 'all' || activeRegion === 'sf') && (
+          {sfEntries.length > 0 && (activeRegion === 'all' || activeRegion === 'sf') && (
             <div
               ref={(el) => {
                 pinRefs.current['sf'] = el;
@@ -530,7 +430,7 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
           )}
 
           {/* PIN 2: PARIS / FRANCE */}
-          {(activeRegion === 'all' || activeRegion === 'paris') && (
+          {parisEntries.length > 0 && (activeRegion === 'all' || activeRegion === 'paris') && (
             <div
               ref={(el) => {
                 pinRefs.current['paris'] = el;
@@ -560,7 +460,7 @@ export const AtlasView: React.FC<AtlasViewProps> = ({
           )}
 
           {/* PIN 3: KYOTO / JAPAN */}
-          {(activeRegion === 'all' || activeRegion === 'kyoto') && (
+          {kyotoEntries.length > 0 && (activeRegion === 'all' || activeRegion === 'kyoto') && (
             <div
               ref={(el) => {
                 pinRefs.current['kyoto'] = el;

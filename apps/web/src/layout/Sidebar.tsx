@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useRef } from 'react';
 import {
   BookOpen,
   Compass,
@@ -8,10 +8,15 @@ import {
   Image as ImageIcon,
   Sparkles,
   ShieldCheck,
-  Feather
+  Feather,
+  Download,
+  Upload,
+  Check,
+  Loader2
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { BrandIcon } from '../components/brand';
+import { exportVaultJson, importVaultJson } from '../lib/db';
 
 export type PerspectiveView = 'timeline' | 'calendar' | 'atlas' | 'media' | 'insights' | 'wellbeing';
 
@@ -31,6 +36,43 @@ export const Sidebar: React.FC<SidebarProps> = ({
   entryCount = 4,
 }) => {
   const { isStandalone, triggerPWAInstall } = usePWAInstall();
+
+  // Vault Backup & Restore State
+  const [isExporting, setIsExporting] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [backupStatus, setBackupStatus] = useState<{ text: string; isError?: boolean } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleExport = async () => {
+    setIsExporting(true);
+    try {
+      const res = await exportVaultJson();
+      setBackupStatus({ text: `Exported ${res.count} reflections` });
+      setTimeout(() => setBackupStatus(null), 3500);
+    } catch {
+      setBackupStatus({ text: 'Export failed', isError: true });
+      setTimeout(() => setBackupStatus(null), 3500);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsImporting(true);
+    try {
+      const res = await importVaultJson(file);
+      setBackupStatus({ text: `Restored ${res.memoryCount} reflections!` });
+      setTimeout(() => setBackupStatus(null), 4000);
+    } catch (err: any) {
+      setBackupStatus({ text: err?.message || 'Import failed', isError: true });
+      setTimeout(() => setBackupStatus(null), 4000);
+    } finally {
+      setIsImporting(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
 
   return (
     <>
@@ -176,6 +218,72 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {tag}
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Vault Safeguard: One-Click JSON Backup & Restore */}
+          <div className="pt-2">
+            <div className="p-2.5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)] tracking-wider px-0.5">
+                <span className="uppercase text-[10px]">Vault Backup</span>
+                <span className="text-[9px] font-mono text-emerald-500 flex items-center gap-1 font-normal">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  Mirror Active
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleExport}
+                  disabled={isExporting}
+                  title="Download JSON backup file"
+                  className="px-2 py-1.5 rounded-xl bg-[var(--bg-base)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] text-[var(--text-main)] border border-[var(--border-subtle)] text-[11px] font-medium flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                >
+                  {isExporting ? (
+                    <Loader2 className="w-3 h-3 animate-spin text-[var(--accent)]" />
+                  ) : (
+                    <Download className="w-3 h-3 text-[var(--accent)]" />
+                  )}
+                  <span>Export</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isImporting}
+                  title="Restore reflections & media from JSON file"
+                  className="px-2 py-1.5 rounded-xl bg-[var(--bg-base)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] text-[var(--text-main)] border border-[var(--border-subtle)] text-[11px] font-medium flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                >
+                  {isImporting ? (
+                    <Loader2 className="w-3 h-3 animate-spin text-[var(--accent)]" />
+                  ) : (
+                    <Upload className="w-3 h-3 text-[var(--accent)]" />
+                  )}
+                  <span>Import</span>
+                </button>
+              </div>
+
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileImport}
+                accept=".json,application/json"
+                className="hidden"
+              />
+
+              {backupStatus && (
+                <div
+                  className={`text-[10px] px-2 py-1 rounded-lg font-medium flex items-center gap-1.5 fade-in ${
+                    backupStatus.isError
+                      ? 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
+                      : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                  }`}
+                >
+                  <Check className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{backupStatus.text}</span>
+                </div>
+              )}
             </div>
           </div>
         </div>

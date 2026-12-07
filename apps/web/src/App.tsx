@@ -9,7 +9,7 @@ import { MediaVaultView, MediaLightboxModal } from './features/media';
 import { WellbeingView } from './features/wellbeing';
 import { CalendarView } from './features/calendar';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, ensureDbSeeded, requestPersistentStorage, DbMemory, DbMediaItem } from './lib/db';
+import { db, ensureDbSeeded, DbMemory, DbMediaItem } from './lib/db';
 import { useAppStore, applyThemeAndMode } from './stores/useAppStore';
 import { useDynamicFavicon } from './hooks/useDynamicFavicon';
 
@@ -60,10 +60,9 @@ export function App() {
   // Dynamic Browser Favicon Hook: updates tab icon to match current theme accent
   useDynamicFavicon();
 
-  // Initialize Dexie seed records and request persistent storage on first client mount
+  // Initialize Dexie, purge legacy seeds, request persistent storage, and auto-heal from mirror on mount
   useEffect(() => {
     ensureDbSeeded();
-    requestPersistentStorage();
   }, []);
 
   // Sync theme and dark mode tokens with documentElement

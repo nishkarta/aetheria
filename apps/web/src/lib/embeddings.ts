@@ -1,4 +1,4 @@
-import { db, DbMemory } from './db';
+import { db, DbMemory, syncMemoriesToLocalStorage } from './db';
 
 let pipelinePromise: Promise<any> | null = null;
 
@@ -117,6 +117,7 @@ export async function ensureEmbeddingForMemory(memory: DbMemory): Promise<number
   const embedding = await generateEmbedding(textToEmbed);
   if (embedding.length > 0 && memory.id) {
     await db.memories.update(memory.id, { embedding });
+    await syncMemoriesToLocalStorage();
   }
   return embedding;
 }
