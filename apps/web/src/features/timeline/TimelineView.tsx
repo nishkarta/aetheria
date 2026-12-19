@@ -262,7 +262,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
             const rawWeatherText =
               rawWeather && typeof rawWeather === 'object'
                 ? (entry as any).weatherDetailed || `${rawWeather.temperatureC}°C ${rawWeather.condition}`
-                : (entry as DbMemory).weatherDetailed || (entry as DbMemory).weather || '21°C Mild & Sunny';
+                : (entry as DbMemory).weatherDetailed || (entry as DbMemory).weather || '';
             const weatherText = rawWeatherText.replace(/^(\d+°[CF]\s+)\1+/i, '$1').trim();
             const dateStr = (entry as DbMemory).date || (entry as any).entryDate || entry.createdAt;
 

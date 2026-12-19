@@ -11,9 +11,11 @@ import {
   Camera,
   List,
   ListOrdered,
-  Loader2
+  Loader2,
+  LocateFixed
 } from 'lucide-react';
 import { db, DbMemory, DbMediaItem, syncMemoriesToLocalStorage } from '../../lib/db';
+import { detectLocationAndWeather } from '../../lib/locationWeather';
 import { useAppStore } from '../../stores/useAppStore';
 import { useAudioRecorder, formatSeconds } from '../../hooks/useAudioRecorder';
 import { AudioPlayerCard } from '../../components/AudioPlayerCard';
@@ -28,7 +30,11 @@ export interface FormDataType {
   image: string | null;
   date: string;
   location: string;
+  lat?: number;
+  lng?: number;
   weather: string;
+  weatherIcon: string;
+  weatherDetailed: string;
 }
 
 export const initialFormState: FormDataType = {
@@ -40,8 +46,12 @@ export const initialFormState: FormDataType = {
   tags: [],
   image: null,
   date: new Date().toISOString(),
-  location: 'San Francisco, CA',
-  weather: '21°C Mild & Sunny',
+  location: '',
+  lat: undefined,
+  lng: undefined,
+  weather: '',
+  weatherIcon: '',
+  weatherDetailed: '',
 };
 
 const INSPIRATIONAL_PROMPTS = [
@@ -94,6 +104,38 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
   const [isAiProcessing, setIsAiProcessing] = useState(false);
   const [aiProcessingStep, setAiProcessingStep] = useState<string>('');
   const [aiError, setAiError] = useState<string | null>(null);
+
+  // Automatic location & live weather detection state
+  const [isDetectingContext, setIsDetectingContext] = useState(false);
+  const detectRunIdRef = useRef(0);
+
+  const runContextDetection = async (forceOverwrite = false) => {
+    const runId = ++detectRunIdRef.current;
+    setIsDetectingContext(true);
+    try {
+      const ctx = await detectLocationAndWeather();
+      if (detectRunIdRef.current !== runId) return;
+      if (ctx.status !== 'unavailable') {
+        setFormData((prev) => ({
+          ...prev,
+          location: forceOverwrite || !prev.location.trim() ? ctx.location : prev.location,
+          lat: ctx.lat ?? prev.lat,
+          lng: ctx.lng ?? prev.lng,
+          weather: forceOverwrite || !prev.weather.trim() ? ctx.weather : prev.weather,
+          weatherIcon:
+            forceOverwrite || !prev.weatherIcon ? ctx.weatherIcon : prev.weatherIcon,
+          weatherDetailed:
+            forceOverwrite || !prev.weatherDetailed
+              ? ctx.weatherDetailed
+              : prev.weatherDetailed,
+        }));
+      }
+    } finally {
+      if (detectRunIdRef.current === runId) {
+        setIsDetectingContext(false);
+      }
+    }
+  };
 
   const handleGenerateFromVoice = async () => {
     if (isAiProcessing) return;
@@ -240,6 +282,7 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
       if (editorContentRef.current) {
         editorContentRef.current.innerHTML = '';
       }
+      runContextDetection(true);
     }
     prevIsOpenRef.current = isOpen;
   }, [isOpen]);
@@ -318,7 +361,7 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
 
   const handleSave = async () => {
     const nowIso = new Date().toISOString();
-    const cleanLocation = formData.location.trim() || 'San Francisco, CA';
+    const cleanLocation = formData.location.trim();
     const editorHtml = editorContentRef.current?.innerHTML || formData.content || '';
 
     // Process editor HTML to formatted plain text, preserving inline blockquotes and line breaks
@@ -346,23 +389,9 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
       .replace(/\n{3,}/g, '\n\n')
       .trim();
 
-    // Determine coordinates based on location
-    let lat = 37.7749;
-    let lng = -122.4194;
-    const lowerLoc = cleanLocation.toLowerCase();
-    if (lowerLoc.includes('paris')) {
-      lat = 48.8566;
-      lng = 2.3522;
-    } else if (lowerLoc.includes('kyoto') || lowerLoc.includes('japan')) {
-      lat = 35.0116;
-      lng = 135.7681;
-    } else if (lowerLoc.includes('troms') || lowerLoc.includes('norway')) {
-      lat = 69.6492;
-      lng = 18.9553;
-    } else if (lowerLoc.includes('big sur')) {
-      lat = 36.2704;
-      lng = -121.8081;
-    }
+    // Use real detected coordinates when available (never fake San Francisco coordinates)
+    const lat = typeof formData.lat === 'number' && Number.isFinite(formData.lat) ? formData.lat : undefined;
+    const lng = typeof formData.lng === 'number' && Number.isFinite(formData.lng) ? formData.lng : undefined;
 
     const finalTags = (tagsInput ? tagsInput.split(',') : formData.tags)
       .map((t) => t.trim())
@@ -371,10 +400,13 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
 
     const memoryId = `entry-${Date.now()}`;
 
-    const cleanWeather = (formData.weather.trim() || '21°C Mild & Sunny').replace(
-      /^(\d+°[CF]\s+)\1+/i,
-      '$1'
-    );
+    const cleanWeather = formData.weather
+      .trim()
+      .replace(/^(\d+°[CF]\s+)\1+/i, '$1');
+    const cleanWeatherDetailed =
+      cleanWeather && cleanLocation && (!formData.weatherDetailed || formData.weather !== cleanWeather)
+        ? `${cleanWeather} · ${cleanLocation}`
+        : formData.weatherDetailed || cleanWeather;
 
     const newMemory: DbMemory = {
       id: memoryId,
@@ -387,8 +419,8 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
       createdAt: nowIso,
       updatedAt: nowIso,
       weather: cleanWeather,
-      weatherDetailed: cleanWeather,
-      weatherIcon: '🌤️',
+      weatherDetailed: cleanWeatherDetailed || undefined,
+      weatherIcon: formData.weatherIcon || (cleanWeather ? '🌤️' : undefined),
       location: cleanLocation,
       lat,
       lng,
@@ -422,9 +454,14 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
           title: formData.title.trim() || 'Memory Snapshot',
           date: nowIso,
           dateCaptured: nowIso,
-          location: cleanLocation,
-          locationName: `${cleanLocation} • Just now`,
-          coords: `${lat.toFixed(4)}° N, ${Math.abs(lng).toFixed(4)}° ${lng >= 0 ? 'E' : 'W'}`,
+          location: cleanLocation || 'Private Vault',
+          locationName: cleanLocation ? `${cleanLocation} • Just now` : 'Just now',
+          coords:
+            typeof lat === 'number' && typeof lng === 'number'
+              ? `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lng).toFixed(4)}° ${
+                  lng >= 0 ? 'E' : 'W'
+                }`
+              : undefined,
           camera: 'Web / Client Upload',
           lens: 'Standard Capture',
           image: formData.image,
@@ -541,25 +578,46 @@ export const NewMemoryModal: React.FC<NewMemoryModalProps> = ({
 
           {/* Weather Badge */}
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-main)] shrink-0">
-            <span>🌤️</span>
+            <span>{formData.weatherIcon || '🌤️'}</span>
             <input
               type="text"
               value={formData.weather}
               onChange={(e) => setFormData((prev) => ({ ...prev, weather: e.target.value }))}
-              className="bg-transparent border-none focus:outline-none text-xs w-28 text-[var(--text-main)]"
+              placeholder={isDetectingContext ? 'Detecting weather...' : 'Weather (optional)'}
+              className="bg-transparent border-none focus:outline-none text-xs w-32 text-[var(--text-main)] placeholder-[var(--text-muted)]"
             />
           </div>
 
-          {/* Location Badge */}
+          {/* Location Badge + Refresh Pin Button */}
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-main)] shrink-0">
             <span>📍</span>
             <input
               type="text"
               value={formData.location}
               onChange={(e) => setFormData((prev) => ({ ...prev, location: e.target.value }))}
-              className="bg-transparent border-none focus:outline-none text-xs w-28 text-[var(--text-main)]"
+              placeholder={isDetectingContext ? 'Detecting location...' : 'Add location...'}
+              className="bg-transparent border-none focus:outline-none text-xs w-32 text-[var(--text-main)] placeholder-[var(--text-muted)]"
             />
+            <button
+              type="button"
+              onClick={() => runContextDetection(true)}
+              disabled={isDetectingContext}
+              title="Refresh Location & Weather"
+              className="p-0.5 rounded-md text-[var(--text-muted)] hover:text-[var(--accent)] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isDetectingContext ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <LocateFixed className="w-3 h-3" />
+              )}
+            </button>
           </div>
+
+          {isDetectingContext && (
+            <span className="text-[11px] text-[var(--text-muted)] italic flex items-center gap-1 shrink-0">
+              Detecting location &amp; weather...
+            </span>
+          )}
 
           {/* Mood Selector */}
           <div className="flex items-center gap-1 ml-auto shrink-0">
